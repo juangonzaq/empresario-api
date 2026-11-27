@@ -83,3 +83,42 @@ class PasoTributosTests(SimpleTestCase):
     def test_otro_error_solo_tumba_el_paso(self):
         with self.assertRaises(SourceFailed):
             self._correr(RuntimeError("el frame no cargó"))
+
+
+class LoginDeLosClientesSolTests(SimpleTestCase):
+    """CPE, ITF y RHE entraban sin mirar si había menú: con una clave mala o una
+    pantalla intermedia el `ejecuta(...)` reventaba, y la sincronización
+    guardaba «Browser automation failed: ReferenceError: ejecuta is not
+    defined» como motivo de una credencial «rechazada»."""
+
+    def _clientes(self):
+        from sunat_cpe.services import CpeLoginRejected, CpePortalClient, CpePortalError
+        from sunat_itf.services import ItfLoginRejected, ItfPortalClient, ItfPortalError
+        from sunat_rhe.services import RheLoginRejected, RhePortalClient, RhePortalError
+
+        return [
+            (CpePortalClient, CpeLoginRejected, CpePortalError),
+            (ItfPortalClient, ItfLoginRejected, ItfPortalError),
+            (RhePortalClient, RheLoginRejected, RhePortalError),
+        ]
+
+    def _entrar(self, cliente, pagina):
+        c = cliente(taxpayer_id="20604442533", username="u", password="p", timeout_ms=1000)
+        pagina.goto = pagina.wait_for_selector = pagina.click = pagina.fill = lambda *a, **k: None
+        c._submit_credentials(pagina)
+
+    def test_clave_mala_es_rechazo_de_login(self):
+        for cliente, rechazo, _ in self._clientes():
+            with self.subTest(cliente.__name__), self.assertRaises(rechazo):
+                self._entrar(cliente, PaginaFalsa(menu=False, formulario=True))
+
+    def test_sin_menu_es_fallo_del_portal_no_de_la_clave(self):
+        for cliente, rechazo, base in self._clientes():
+            with self.subTest(cliente.__name__), self.assertRaises(base) as c:
+                self._entrar(cliente, PaginaFalsa(menu=False, titulo="Mantenimiento"))
+            self.assertNotIsInstance(c.exception, rechazo)
+
+    def test_con_menu_entra(self):
+        for cliente, _, _ in self._clientes():
+            with self.subTest(cliente.__name__):
+                self._entrar(cliente, PaginaFalsa())

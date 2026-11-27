@@ -248,7 +248,9 @@ CPE_DAILY_MONTHS = 2
 
 
 def _cpe(creds, cadence: str) -> dict[str, Any]:
-    from sunat_cpe.services import CpePortalClient, CpePortalError, CpeSynchronizer
+    from sunat_cpe.services import (
+        CpeLoginRejected, CpePortalClient, CpePortalError, CpeSynchronizer,
+    )
     from sunat_cpe.services.parsing import current_period, recent_periods
 
     client = CpePortalClient(
@@ -256,8 +258,12 @@ def _cpe(creds, cadence: str) -> dict[str, Any]:
     )
     try:
         client.login()
-    except CpePortalError as exc:
+    except CpeLoginRejected as exc:
         raise LoginFailed(str(exc)) from exc
+    except CpePortalError as exc:
+        # Un menú que no carga o un error del navegador no dice nada de la
+        # clave: marcarla como rechazada cortaba el resto de fuentes.
+        raise SourceFailed(f"No se pudo abrir la consulta de comprobantes en SOL: {exc}") from exc
 
     synchronizer = CpeSynchronizer(client)
     if cadence in (Cadence.INITIAL, Cadence.MANUAL):
@@ -292,22 +298,25 @@ def _rhe(creds, cadence: str) -> dict[str, Any]:
     curso porque la LISTA DE PAGOS del recibo y las reversiones cambian
     después de emitido — un gasto puede dejar de serlo."""
     from sunat_cpe.services.parsing import current_period, recent_periods
-    from sunat_rhe.services import RhePortalClient, RheSynchronizer
+    from sunat_rhe.services import RheLoginRejected, RhePortalClient, RheSynchronizer
 
     client = RhePortalClient(
         taxpayer_id=creds.ruc, username=creds.username, password=creds.password
     )
     synchronizer = RheSynchronizer(client)
-    if cadence in (Cadence.INITIAL, Cadence.MANUAL):
-        result = synchronizer.backfill(current_period(), stop_after_empty=3)
-    elif cadence == Cadence.MONTHLY:
-        period = current_period()
-        year_to_date = [
-            f"{period[:4]}{m:02d}" for m in range(1, int(period[4:]) + 1)
-        ]
-        result = synchronizer.sync_periods(year_to_date)
-    else:
-        result = synchronizer.sync_periods(recent_periods(CPE_DAILY_MONTHS))
+    try:
+        if cadence in (Cadence.INITIAL, Cadence.MANUAL):
+            result = synchronizer.backfill(current_period(), stop_after_empty=3)
+        elif cadence == Cadence.MONTHLY:
+            period = current_period()
+            year_to_date = [
+                f"{period[:4]}{m:02d}" for m in range(1, int(period[4:]) + 1)
+            ]
+            result = synchronizer.sync_periods(year_to_date)
+        else:
+            result = synchronizer.sync_periods(recent_periods(CPE_DAILY_MONTHS))
+    except RheLoginRejected as exc:
+        raise LoginFailed(str(exc)) from exc
     # Directo al Estado de Resultados, sin botones intermedios.
     from financials.services import ingest as financials_ingest
 
@@ -316,7 +325,9 @@ def _rhe(creds, cadence: str) -> dict[str, Any]:
 
 
 def _itf(creds, cadence: str) -> dict[str, Any]:
-    from sunat_itf.services import ItfPortalClient, ItfPortalError, ItfSynchronizer
+    from sunat_itf.services import (
+        ItfLoginRejected, ItfPortalClient, ItfPortalError, ItfSynchronizer,
+    )
     from sunat_itf.services.parsing import previous_period
 
     client = ItfPortalClient(
@@ -324,8 +335,10 @@ def _itf(creds, cadence: str) -> dict[str, Any]:
     )
     try:
         client.login()
-    except ItfPortalError as exc:
+    except ItfLoginRejected as exc:
         raise LoginFailed(str(exc)) from exc
+    except ItfPortalError as exc:
+        raise SourceFailed(f"No se pudo abrir la consulta de ITF en SOL: {exc}") from exc
     synchronizer = ItfSynchronizer(client)
     if cadence in (Cadence.INITIAL, Cadence.MANUAL):
         # Primera carga: el histórico entero, un ejercicio por consulta (el

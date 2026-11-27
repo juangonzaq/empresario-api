@@ -48,6 +48,10 @@ class CpePortalError(RuntimeError):
     """Raised when the SOL login does not reach the CPE consulta."""
 
 
+class CpeLoginRejected(CpePortalError):
+    """SOL no aceptó el usuario o la clave: no hay menú al que entrar."""
+
+
 @dataclass
 class CpePortalClient:
     """Authenticates against SUNAT SOL and reads electronic comprobantes."""
@@ -116,8 +120,17 @@ class CpePortalClient:
         page.fill("#txtUsuario", self.username)
         page.fill("#txtContrasena", self.password)
         page.click("#btnAceptar")
-        page.wait_for_url(lambda url: "loginMenuSol" not in url, timeout=self.timeout_ms)
-        page.wait_for_load_state("networkidle", timeout=self.timeout_ms)
+        # Salir de la URL del login no prueba que se entró: con una clave mala
+        # o una pantalla intermedia no hay menú, y el `ejecuta(...)` siguiente
+        # reventaba con «ReferenceError: ejecuta is not defined».
+        from ruc_profile.services.sol_ficha import SolLoginRejected, asegurar_menu_sol
+
+        try:
+            asegurar_menu_sol(page, self.timeout_ms)
+        except SolLoginRejected as exc:
+            raise CpeLoginRejected(str(exc)) from exc
+        except RuntimeError as exc:
+            raise CpePortalError(str(exc)) from exc
 
     def _open_consulta(self, page: Any, signed_urls: list[str]) -> None:
         page.evaluate(

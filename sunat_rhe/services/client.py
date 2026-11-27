@@ -45,6 +45,10 @@ class RhePortalError(RuntimeError):
     """Raised when the SOL login never reaches the fee-receipt query."""
 
 
+class RheLoginRejected(RhePortalError):
+    """SOL no aceptó el usuario o la clave: no hay menú al que entrar."""
+
+
 @dataclass
 class RhePortalClient:
     """Authenticates against SOL and queries received fee receipts.
@@ -139,10 +143,17 @@ class RhePortalClient:
         page.fill("#txtUsuario", self.username)
         page.fill("#txtContrasena", self.password)
         page.click("#btnAceptar")
-        page.wait_for_url(
-            lambda url: "loginMenuSol" not in url, timeout=self.timeout_ms
-        )
-        page.wait_for_load_state("networkidle", timeout=self.timeout_ms)
+        # Salir de la URL del login no prueba que se entró: con una clave mala
+        # o una pantalla intermedia no hay menú, y el `ejecuta(...)` siguiente
+        # reventaba con «ReferenceError: ejecuta is not defined».
+        from ruc_profile.services.sol_ficha import SolLoginRejected, asegurar_menu_sol
+
+        try:
+            asegurar_menu_sol(page, self.timeout_ms)
+        except SolLoginRejected as exc:
+            raise RheLoginRejected(str(exc)) from exc
+        except RuntimeError as exc:
+            raise RhePortalError(str(exc)) from exc
 
     def _open_option(self, page: Any, signed_urls: list[str]) -> None:
         """Fire the menu option the way the SOL menu itself does."""

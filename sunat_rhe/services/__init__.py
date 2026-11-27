@@ -1,6 +1,6 @@
-from .client import RhePortalClient, RhePortalError
+from .client import RheLoginRejected, RhePortalClient, RhePortalError
 from .sync import RheSynchronizer, SyncResult
 
 __all__ = [
-    "RhePortalClient", "RhePortalError", "RheSynchronizer", "SyncResult",
+    "RheLoginRejected", "RhePortalClient", "RhePortalError", "RheSynchronizer", "SyncResult",
 ]

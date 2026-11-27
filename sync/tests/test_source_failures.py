@@ -128,6 +128,37 @@ class ComplianceLoginFailureTests(TestCase):
         self.assertNotIsInstance(capturado.exception, LoginFailed)
 
 
+
+class CpeItfNoQuemanLaClaveTests(TestCase):
+    """Un error del navegador en CPE o ITF ya no invalida la credencial SOL."""
+
+    def test_cpe(self):
+        from sunat_cpe.services import CpeLoginRejected, CpePortalClient, CpePortalError
+        from sync.sources import _cpe
+
+        with patch.object(CpePortalClient, "login", side_effect=CpeLoginRejected("clave mala")):
+            with self.assertRaises(LoginFailed):
+                _cpe(Creds(), "manual")
+        crudo = CpePortalError("Browser automation failed: Page.evaluate: ReferenceError: ejecuta is not defined")
+        with patch.object(CpePortalClient, "login", side_effect=crudo):
+            with self.assertRaises(SourceFailed) as c:
+                _cpe(Creds(), "manual")
+        self.assertNotIsInstance(c.exception, LoginFailed)
+        self.assertNotIn("ReferenceError", _motivo_amigable(c.exception))
+
+    def test_itf(self):
+        from sunat_itf.services import ItfLoginRejected, ItfPortalClient, ItfPortalError
+        from sync.sources import _itf
+
+        with patch.object(ItfPortalClient, "login", side_effect=ItfLoginRejected("clave mala")):
+            with self.assertRaises(LoginFailed):
+                _itf(Creds(), "manual")
+        with patch.object(ItfPortalClient, "login", side_effect=ItfPortalError("Browser automation failed: x")):
+            with self.assertRaises(SourceFailed) as c:
+                _itf(Creds(), "manual")
+        self.assertNotIsInstance(c.exception, LoginFailed)
+
+
 def fuente_que_falla(clave: str, error: Exception) -> Source:
     """La fuente real, con su `run` cambiado por uno que falla.
 
