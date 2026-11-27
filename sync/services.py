@@ -277,7 +277,10 @@ def _sin_ruido_tecnico(texto: str) -> str:
         return texto
     cabeza, _, _ = texto.partition(":")
     cabeza = cabeza.strip().rstrip(".")
-    if any(huella in cabeza for huella in _RUIDO_TECNICO) or len(cabeza) < 12:
+    if cabeza.lower().startswith("browser automation failed"):
+        # La cabecera que ponen los clientes de CPE, ITF, buzón y cumplimiento.
+        cabeza = "No se pudo entrar a SUNAT Operaciones en Línea"
+    elif any(huella in cabeza for huella in _RUIDO_TECNICO) or len(cabeza) < 12:
         cabeza = "No se pudo completar esta fuente"
     if "exceeded" in texto or "Timeout" in texto:
         cola = "SUNAT tardó demasiado en responder. Suele ser temporal: vuelve a intentarlo en unos minutos."
@@ -349,7 +352,7 @@ def _run_source(
         _actualizar_credencial(
             organization,
             status=SunatConnectionStatus.INVALID,
-            last_error=str(exc)[:500],
+            last_error=_sin_ruido_tecnico(str(exc))[:500],
         )
         job.mark_step(source.key, StepStatus.FAILED, "Credenciales rechazadas",
                       debug=_rastro(exc, source, job, cadence))

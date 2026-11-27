@@ -249,6 +249,17 @@ class SunatCredentialSerializer(serializers.ModelSerializer):
                   "last_verified_at", "last_error")
         read_only_fields = fields
 
+    def to_representation(self, instance):
+        # Lo guardado antes de que la sync limpiara sus mensajes todavía trae
+        # el error crudo del navegador («ReferenceError: ejecuta is not
+        # defined»); se limpia también al leer para que nadie lo vea.
+        from sync.services import _sin_ruido_tecnico
+
+        data = super().to_representation(instance)
+        if data.get("last_error"):
+            data["last_error"] = _sin_ruido_tecnico(data["last_error"])
+        return data
+
 
 class SunatConnectSerializer(serializers.Serializer):
     sol_username = serializers.CharField(max_length=60)
