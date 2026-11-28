@@ -509,11 +509,10 @@ SOURCES: list[Source] = [
     Source("sunafil", "Casilla SUNAFIL", True, _sunafil,
            frozenset(), estimate=10),
     # AFPnet no usa la clave SOL —de ahí el False— y su sesión la abre una
-    # persona resolviendo un CAPTCHA. Se consulta una vez al mes porque los
-    # aportes se declaran mensualmente: pedirlo a diario gastaría la sesión sin
-    # traer nada nuevo, y cada sesión cuesta un CAPTCHA.
+    # persona resolviendo un CAPTCHA. Solo a pedido: en lo programado no hay
+    # nadie que resuelva el CAPTCHA, y además AFPnet cierra por las noches.
     Source("afpnet", "Aportes AFP (AFPnet)", False, _afpnet,
-           frozenset({INITIAL, MONTHLY}), estimate=30),
+           frozenset(), estimate=30),
     # El ITF se publica una vez cerrado el mes.
     Source("itf", "Movimientos bancarios (ITF)", True, _itf,
            frozenset({INITIAL, MONTHLY}), estimate=5),
@@ -540,8 +539,10 @@ SOURCES: list[Source] = [
            frozenset({INITIAL, DAILY}), estimate=300, premium=True),
     # REMYPE casi cierra la fila: consulta pública que cambia poco y cuyo
     # portal se cae con frecuencia — un timeout aquí ya no retrasa a nadie.
+    # Solo a pedido: el portal del MTPE no responde desde el servidor en lo
+    # programado, y dentro de lo manual se consulta una vez al mes (_remype).
     Source("remype", "Acreditación REMYPE", False, _remype,
-           frozenset({INITIAL, MONTHLY}), estimate=60),
+           frozenset(), estimate=60),
     # La analítica siempre al último: no sale a internet y recalcula sobre
     # TODO lo que los pasos anteriores dejaron guardado.
     Source("analytics", "Analítica financiera", False, _analytics,

@@ -20,6 +20,7 @@ from sync.sources import SOURCES, Cadence, sources_for
 from sync.tasks import sync_all
 
 KEY = "D__dbkJT6pvD6tQBqyl37GUdmyuBp3ZPYM220eV9y6Q="
+SOLO_A_PEDIDO = {"sunafil", "afpnet", "remype"}
 
 
 def make_org(ruc: str, status=SunatConnectionStatus.CONNECTED, with_credential=True):
@@ -53,12 +54,11 @@ class CadenceTests(TestCase):
         keys = {s.key for s in sources_for(Cadence.MONTHLY)}
         self.assertEqual(
             keys,
-            # AFPnet entra aquí y no en la diaria por dos motivos: los aportes
-            # se declaran una vez al mes, y cada sesión cuesta que una persona
-            # resuelva un CAPTCHA. RHE además re-barre el ejercicio en curso:
-            # la lista de pagos y las reversiones cambian tras la emisión.
-            {"itf", "compliance", "ruc_profile", "remype", "tributos", "analytics",
-             "afpnet", "rhe", "declaraciones", "renta_anual"},
+            # RHE re-barre el ejercicio en curso: la lista de pagos y las
+            # reversiones cambian tras la emisión. AFPnet, REMYPE y SUNAFIL
+            # no entran: son solo a pedido (test_solo_a_pedido).
+            {"itf", "compliance", "ruc_profile", "tributos", "analytics",
+             "rhe", "declaraciones", "renta_anual"},
         )
 
     def test_afpnet_no_se_pide_a_diario(self):
@@ -73,15 +73,18 @@ class CadenceTests(TestCase):
 
     def test_initial_runs_everything_but_manual_only_sources(self):
         keys = {s.key for s in sources_for(Cadence.INITIAL)}
-        self.assertEqual(keys, {s.key for s in SOURCES} - {"sunafil"})
+        self.assertEqual(keys, {s.key for s in SOURCES} - SOLO_A_PEDIDO)
 
-    def test_sunafil_solo_a_pedido(self):
-        """Su login pide un CAPTCHA que resuelve una persona: en lo programado
-        no hay nadie que lo resuelva y el paso fallaba todas las madrugadas."""
+    def test_solo_a_pedido(self):
+        """SUNAFIL y AFPnet piden un CAPTCHA que resuelve una persona, y el
+        portal de REMYPE no responde en lo programado: corren solo cuando
+        alguien lo pide, nunca en la inicial, la diaria ni la mensual."""
         for cadence in (Cadence.INITIAL, Cadence.DAILY, Cadence.MONTHLY):
-            self.assertNotIn("sunafil", {s.key for s in sources_for(cadence)}, cadence)
+            keys = {s.key for s in sources_for(cadence)}
+            self.assertFalse(SOLO_A_PEDIDO & keys, cadence)
         for cadence in (Cadence.MANUAL, Cadence.NEW):
-            self.assertIn("sunafil", {s.key for s in sources_for(cadence)}, cadence)
+            keys = {s.key for s in sources_for(cadence)}
+            self.assertLessEqual(SOLO_A_PEDIDO, keys, cadence)
 
     def test_la_lectura_del_buzon_corre_tras_el_buzon_y_no_al_mes(self):
         """Sin este paso, «Resumen», «Casos» y «Decisiones» quedaban vacíos:
