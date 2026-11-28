@@ -58,7 +58,7 @@ class RemypeFailureTests(TestCase):
         with patch("remype.services.RemypeSynchronizer") as sync:
             sync.return_value.run.return_value = FakeResult(failed=1)
             with self.assertRaises(SourceFailed) as capturado:
-                _remype(Creds(), "manual")
+                _remype(Creds(), "mensual")
 
         self.assertIn("browser has been closed", str(capturado.exception))
 
@@ -66,14 +66,14 @@ class RemypeFailureTests(TestCase):
         with patch("remype.services.RemypeSynchronizer") as sync:
             sync.return_value.run.return_value = FakeResult(failed=1)
             with self.assertRaises(SourceFailed) as capturado:
-                _remype(Creds(), "manual")
+                _remype(Creds(), "mensual")
 
         self.assertIn("REMYPE", str(capturado.exception))
 
     def test_sin_fallos_devuelve_el_conteo(self):
         with patch("remype.services.RemypeSynchronizer") as sync:
             sync.return_value.run.return_value = FakeResult(checked=1)
-            self.assertEqual(_remype(Creds(), "manual"), {"consultados": 1})
+            self.assertEqual(_remype(Creds(), "mensual"), {"consultados": 1})
 
 
 class RucProfileFailureTests(TestCase):

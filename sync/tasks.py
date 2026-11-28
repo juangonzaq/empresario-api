@@ -96,11 +96,13 @@ def sync_all(kind: str = JobKind.DAILY) -> dict[str, Any]:
     Se salta a propósito:
 
     * las que no tienen credenciales guardadas;
-    * las que las tienen **rechazadas** — reintentar cada noche con una clave
-      que SUNAT ya rechazó no la va a arreglar, y sí puede acabar bloqueando
-      el usuario SOL del cliente. Vuelven a entrar en cuanto alguien las
-      corrige desde la interfaz;
     * las que ya tienen un trabajo en marcha.
+
+    Las que tienen la clave **rechazada** sí entran: su trabajo no intenta
+    entrar a SOL (insistir con una clave mala puede bloquear el usuario SOL
+    del cliente), pero corre los pasos que no la necesitan y deja el día en el
+    historial con el motivo. Antes se saltaban sin dejar rastro, y pasaron
+    semanas sin sincronizar sin que nadie lo viera.
     """
     from .services import reclaim_stale, start_sync
 
@@ -134,8 +136,8 @@ def sync_all(kind: str = JobKind.DAILY) -> dict[str, Any]:
         "kind": str(kind),
         "encoladas": len(queued),
         "omitidas_en_curso": len(skipped),
-        # Se reporta para que no pase inadvertido: son empresas que llevan sin
-        # sincronizar desde que su clave dejó de servir.
+        # Se reporta para que no pase inadvertido: son empresas cuyos pasos SOL
+        # se omiten desde que su clave dejó de servir.
         "con_credenciales_rechazadas": rejected,
     }
 
@@ -176,6 +178,7 @@ def _syncable_credentials():
             status__in=[
                 SunatConnectionStatus.CONNECTED,
                 SunatConnectionStatus.PENDING,
+                SunatConnectionStatus.INVALID,
             ],
         )
         .exclude(encrypted_password="")

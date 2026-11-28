@@ -454,6 +454,23 @@ def execute(job: SyncJob) -> SyncJob:
             return _cerrar_por_error(job, exc)
 
 
+# Dos portales distintos rechazando la clave ya no es un tropiezo de uno: se
+# dejan de intentar los pasos SOL que faltan para no bloquear el usuario SOL.
+MAX_RECHAZOS_SOL = 2
+CLAVE_RECHAZADA = "Clave SOL rechazada: vuelve a conectarla"
+PAUSA_POR_RECHAZOS = (
+    "No se intentó: SUNAT rechazó la clave dos veces y se pausa para no "
+    "bloquear tu usuario SOL"
+)
+
+
+def _credencial_rechazada(organization: Organization) -> bool:
+    from accounts.models import SunatConnectionStatus
+
+    credential = getattr(organization, "sunat_credential", None)
+    return bool(credential and credential.status == SunatConnectionStatus.INVALID)
+
+
 def _execute(job: SyncJob) -> SyncJob:
     organization = job.organization
     sources = [
@@ -478,7 +495,14 @@ def _execute(job: SyncJob) -> SyncJob:
     # vigente. Se evalúa una vez por corrida, no por paso.
     con_pago = has_paid_plan(organization)
 
+    # Con la clave ya marcada como rechazada no se intenta entrar a SOL: cada
+    # intento con una clave mala acerca el bloqueo del usuario SOL del cliente.
+    # El resto de pasos (proveedores, analítica…) sí corre, y el trabajo queda
+    # en el historial con el motivo a la vista en vez de no existir.
+    clave_rechazada = _credencial_rechazada(organization)
+
     fatal = ""
+    rechazos = 0
     for source in sources:
         # La cancelación es cooperativa: se mira entre paso y paso. El paso en
         # curso termina lo suyo (un scrapeo a medias no se corta limpio), pero
@@ -488,10 +512,19 @@ def _execute(job: SyncJob) -> SyncJob:
         if source.premium and not con_pago:
             job.mark_step(source.key, StepStatus.SKIPPED, "Disponible con el plan de pago")
             continue
-        if fatal and source.needs_sol:
-            job.mark_step(source.key, StepStatus.SKIPPED, "No se pudo entrar a SUNAT")
+        if source.needs_sol and clave_rechazada:
+            job.mark_step(source.key, StepStatus.SKIPPED, CLAVE_RECHAZADA)
             continue
-        fatal = _run_source(job, source, credentials) or fatal
+        if source.needs_sol and rechazos >= MAX_RECHAZOS_SOL:
+            job.mark_step(source.key, StepStatus.SKIPPED, PAUSA_POR_RECHAZOS)
+            continue
+        # Un paso que falla ya no corta a los demás: cada portal hace su propio
+        # login, y un menú que no cargó en uno no dice nada de los otros. Solo
+        # se frena tras dos rechazos explícitos de la clave (ver arriba).
+        motivo = _run_source(job, source, credentials)
+        if motivo:
+            rechazos += 1
+            fatal = fatal or motivo
 
     if job.cancellation_requested():
         return _abandonar_por_cancelacion(job)

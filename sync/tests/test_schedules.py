@@ -44,7 +44,6 @@ class CadenceTests(TestCase):
         # Lo que se mueve a diario y trae plazos.
         self.assertIn("cpe", keys)
         self.assertIn("mailbox", keys)
-        self.assertIn("sunafil", keys)
         # Lo que cambia de mes a mes no se pide todos los días.
         self.assertNotIn("itf", keys)
         self.assertNotIn("compliance", keys)
@@ -69,12 +68,20 @@ class CadenceTests(TestCase):
 
         self.assertNotIn("afpnet", keys)
 
-    def test_manual_and_initial_run_everything(self):
-        for cadence in (Cadence.MANUAL, Cadence.INITIAL):
-            self.assertEqual(
-                len(sources_for(cadence)), len(SOURCES),
-                f"{cadence} no corre todas las fuentes",
-            )
+    def test_manual_runs_everything(self):
+        self.assertEqual(len(sources_for(Cadence.MANUAL)), len(SOURCES))
+
+    def test_initial_runs_everything_but_manual_only_sources(self):
+        keys = {s.key for s in sources_for(Cadence.INITIAL)}
+        self.assertEqual(keys, {s.key for s in SOURCES} - {"sunafil"})
+
+    def test_sunafil_solo_a_pedido(self):
+        """Su login pide un CAPTCHA que resuelve una persona: en lo programado
+        no hay nadie que lo resuelva y el paso fallaba todas las madrugadas."""
+        for cadence in (Cadence.INITIAL, Cadence.DAILY, Cadence.MONTHLY):
+            self.assertNotIn("sunafil", {s.key for s in sources_for(cadence)}, cadence)
+        for cadence in (Cadence.MANUAL, Cadence.NEW):
+            self.assertIn("sunafil", {s.key for s in sources_for(cadence)}, cadence)
 
     def test_la_lectura_del_buzon_corre_tras_el_buzon_y_no_al_mes(self):
         """Sin este paso, «Resumen», «Casos» y «Decisiones» quedaban vacíos:
@@ -153,15 +160,16 @@ class FanOutTests(TestCase):
 
         self.assertEqual(set(self._jobs_by_ruc()), {"20100000001"})
 
-    def test_rejected_credentials_are_not_retried_every_night(self):
-        """Insistir con una clave rechazada puede bloquear el usuario SOL."""
+    def test_rejected_credentials_still_get_their_day_in_the_history(self):
+        """Antes se saltaban sin dejar rastro: semanas sin sincronizar y el
+        historial vacío. Ahora entran; su trabajo no toca SOL (ver
+        test_continua_tras_fallos) y el día queda registrado."""
         make_org("20100000001")
         make_org("20200000002", status=SunatConnectionStatus.INVALID)
 
         result = sync_all(JobKind.DAILY)
 
-        self.assertEqual(set(self._jobs_by_ruc()), {"20100000001"})
-        # Y se reporta, para que no queden empresas sin sincronizar en silencio.
+        self.assertEqual(set(self._jobs_by_ruc()), {"20100000001", "20200000002"})
         self.assertEqual(result["con_credenciales_rechazadas"], 1)
 
     def test_a_company_already_syncing_is_left_alone(self):

@@ -134,8 +134,25 @@ def _tributos(creds, cadence: str) -> dict[str, Any]:
 
 
 def _remype(creds, cadence: str) -> dict[str, Any]:
+    from django.utils import timezone
+
     from remype.models import RemypeCheck
     from remype.services import RemypeSynchronizer
+
+    # La acreditación REMYPE casi no cambia: basta una consulta al mes. El
+    # «sincronizar ahora» completo no la repite si ya hubo un intento este mes
+    # —salió bien o no—; el botón de su propia sección (`nuevos`) sí fuerza.
+    if cadence == Cadence.MANUAL:
+        hoy = timezone.localdate()
+        ultimo = (
+            RemypeCheck.objects.filter(
+                ruc=creds.ruc, checked_on__year=hoy.year, checked_on__month=hoy.month,
+            ).order_by("-checked_on").first()
+        )
+        if ultimo is not None:
+            fecha = ultimo.checked_on.strftime("%d/%m")
+            estado = "consultada" if ultimo.succeeded else "el portal no respondió"
+            return {"al día": f"{estado} el {fecha}; se consulta una vez al mes"}
 
     result = RemypeSynchronizer().run([creds.ruc], max_age_days=0)
     _fallo(
@@ -486,8 +503,11 @@ SOURCES: list[Source] = [
            frozenset({INITIAL, DAILY}), estimate=90),
     Source("rhe", "Recibos por honorarios", True, _rhe,
            frozenset({INITIAL, DAILY, MONTHLY}), estimate=20),
+    # Solo a pedido: el login de la casilla pide un CAPTCHA que resuelve una
+    # persona. En la diaria, la inicial o la mensual no hay nadie que lo
+    # resuelva, y el paso fallaba cada madrugada dejando todo «Con fallas».
     Source("sunafil", "Casilla SUNAFIL", True, _sunafil,
-           frozenset({INITIAL, DAILY}), estimate=10),
+           frozenset(), estimate=10),
     # AFPnet no usa la clave SOL —de ahí el False— y su sesión la abre una
     # persona resolviendo un CAPTCHA. Se consulta una vez al mes porque los
     # aportes se declaran mensualmente: pedirlo a diario gastaría la sesión sin
